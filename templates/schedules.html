@@ -1,0 +1,382 @@
+{% extends "base.html" %}
+{% set active_page = "schedules" %}
+{% block title %}OmniAI — Scheduled Reports{% endblock %}
+
+{% block content %}
+<div class="flex flex-col h-full">
+    <!-- Header -->
+    <div class="px-8 py-6 bg-white border-b border-slate-200 flex items-center justify-between">
+        <div>
+            <h1 class="text-xl font-bold text-navy-900">Scheduled Reports</h1>
+            <p class="text-sm text-slate-400 mt-1">Set up automated SQL reports delivered to your inbox</p>
+        </div>
+        <button onclick="showCreateForm()"
+            class="px-4 py-2 rounded-xl btn-primary text-white text-sm font-medium flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+            New Schedule
+        </button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-8 space-y-6 max-w-3xl">
+        <!-- Create Form (hidden by default) -->
+        <div id="create-form" class="hidden card rounded-2xl p-6 animate-slide-up">
+            <h2 class="text-sm font-semibold text-navy-900 mb-4">Create Scheduled Report</h2>
+            <div class="space-y-4">
+                <!-- Name -->
+                <div>
+                    <label class="text-xs text-slate-500 mb-1 block">Schedule Name</label>
+                    <input id="sched-name" type="text" placeholder="e.g. Weekly Sales Summary"
+                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all">
+                </div>
+
+                <!-- AI Description (optional shortcut) -->
+                <div>
+                    <label class="text-xs text-slate-500 mb-1 block">
+                        <span class="text-accent font-medium">AI Shortcut</span> — Describe in plain English (fills
+                        fields below
+                        automatically)
+                    </label>
+                    <div class="flex gap-2">
+                        <textarea id="sched-desc" rows="2"
+                            placeholder="e.g. Send total recharge by district for Maharashtra 2023 every Monday at 9am to satchal@gmail.com"
+                            class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all resize-none"></textarea>
+                        <button onclick="parseDescription()" id="parse-btn"
+                            class="px-4 rounded-xl bg-blue-50 border border-blue-200 text-accent text-xs font-medium hover:bg-blue-100 transition-all self-end h-10 whitespace-nowrap flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                    d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 00-2.455 2.456z" />
+                            </svg>
+                            Parse
+                        </button>
+                    </div>
+                </div>
+
+                <hr class="border-slate-200">
+
+                <!-- Query Text (NL question — the main input) -->
+                <div>
+                    <label class="text-xs text-slate-500 mb-1 block">Data Question <span class="text-slate-400">(what to
+                            report — the AI will generate SQL at runtime)</span></label>
+                    <input id="sched-query" type="text"
+                        placeholder="e.g. all districts and their total annual recharge for Maharashtra 2023"
+                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all">
+                </div>
+
+                <!-- SQL Query (optional override) -->
+                <div>
+                    <details class="group">
+                        <summary
+                            class="text-xs text-slate-400 cursor-pointer hover:text-slate-600 transition-colors flex items-center gap-1">
+                            <svg class="w-3 h-3 transition-transform group-open:rotate-90" fill="none"
+                                viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                            </svg>
+                            Advanced: Custom SQL (optional — overrides AI query)
+                        </summary>
+                        <textarea id="sched-sql" rows="3" placeholder="SELECT ..."
+                            class="mt-2 w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-mono text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all resize-none"></textarea>
+                    </details>
+                </div>
+
+                <!-- Frequency + Time Picker -->
+                <div>
+                    <label class="text-xs text-slate-500 mb-2 block">Schedule Frequency & Time</label>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div>
+                            <label class="text-[10px] text-slate-400 mb-1 block">Frequency</label>
+                            <select id="sched-freq" onchange="updateDayOptions()"
+                                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all appearance-none cursor-pointer">
+                                <option value="daily">Daily</option>
+                                <option value="weekly">Weekly</option>
+                                <option value="monthly">Monthly</option>
+                            </select>
+                        </div>
+                        <div id="day-picker-wrap">
+                            <label id="day-label" class="text-[10px] text-slate-400 mb-1 block">Day</label>
+                            <select id="sched-day"
+                                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all appearance-none cursor-pointer">
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400 mb-1 block">Time</label>
+                            <input id="sched-time" type="time" value="09:00"
+                                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer">
+                        </div>
+                    </div>
+                    <div class="mt-2 flex items-center gap-2">
+                        <span class="text-[10px] text-slate-400">Cron:</span>
+                        <code id="cron-preview"
+                            class="text-[10px] text-accent font-mono bg-blue-50 px-2 py-0.5 rounded">0 9 * * *</code>
+                        <span class="text-[10px] text-slate-400 ml-1">—</span>
+                        <span id="cron-human" class="text-[10px] text-slate-500">Every day at 09:00</span>
+                    </div>
+                </div>
+
+                <!-- Email + Report Title -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-xs text-slate-500 mb-1 block">Recipient Email</label>
+                        <input id="sched-email" type="email" placeholder="recipient@example.com"
+                            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all">
+                    </div>
+                    <div>
+                        <label class="text-xs text-slate-500 mb-1 block">Report Title</label>
+                        <input id="sched-title" type="text" placeholder="Monthly Report"
+                            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all">
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="flex gap-2 pt-2">
+                    <button onclick="createSchedule()"
+                        class="px-5 py-2.5 rounded-xl btn-primary text-white text-sm font-medium">Create
+                        Schedule</button>
+                    <button onclick="hideCreateForm()"
+                        class="px-5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-sm hover:bg-slate-100 transition-all">Cancel</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Schedules List -->
+        <div id="schedules-list" class="space-y-3">
+            <p class="text-xs text-slate-400 py-4">Loading schedules...</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const DAYS_OF_WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const CRON_DOW = { 'Sunday': 0, 'Monday': 1, 'Tuesday': 2, 'Wednesday': 3, 'Thursday': 4, 'Friday': 5, 'Saturday': 6 };
+
+    loadSchedules();
+    updateDayOptions();
+
+    function showCreateForm() { document.getElementById('create-form').classList.remove('hidden'); }
+    function hideCreateForm() { document.getElementById('create-form').classList.add('hidden'); }
+
+    // ---- Frequency / Day / Time → Cron ----
+    function updateDayOptions() {
+        const freq = document.getElementById('sched-freq').value;
+        const daySelect = document.getElementById('sched-day');
+        const dayWrap = document.getElementById('day-picker-wrap');
+        const dayLabel = document.getElementById('day-label');
+        daySelect.innerHTML = '';
+
+        if (freq === 'daily') {
+            dayWrap.style.opacity = '0.3';
+            daySelect.disabled = true;
+            dayLabel.textContent = 'Day (N/A)';
+            daySelect.innerHTML = '<option value="*">Every day</option>';
+        } else if (freq === 'weekly') {
+            dayWrap.style.opacity = '1';
+            daySelect.disabled = false;
+            dayLabel.textContent = 'Day of Week';
+            DAYS_OF_WEEK.forEach(d => {
+                daySelect.innerHTML += `<option value="${d}" ${d === 'Monday' ? 'selected' : ''}>${d}</option>`;
+            });
+        } else if (freq === 'monthly') {
+            dayWrap.style.opacity = '1';
+            daySelect.disabled = false;
+            dayLabel.textContent = 'Day of Month';
+            for (let i = 1; i <= 28; i++) {
+                daySelect.innerHTML += `<option value="${i}" ${i === 1 ? 'selected' : ''}>${i}${ordSuffix(i)}</option>`;
+            }
+        }
+        updateCronPreview();
+    }
+
+    function ordSuffix(n) {
+        const s = ['th', 'st', 'nd', 'rd'];
+        const v = n % 100;
+        return s[(v - 20) % 10] || s[v] || s[0];
+    }
+
+    function buildCronExpression() {
+        const freq = document.getElementById('sched-freq').value;
+        const dayVal = document.getElementById('sched-day').value;
+        const time = document.getElementById('sched-time').value || '09:00';
+        const [hour, minute] = time.split(':').map(Number);
+        if (freq === 'daily') return `${minute} ${hour} * * *`;
+        if (freq === 'weekly') return `${minute} ${hour} * * ${CRON_DOW[dayVal] ?? 1}`;
+        if (freq === 'monthly') return `${minute} ${hour} ${dayVal} * *`;
+        return `${minute} ${hour} * * *`;
+    }
+
+    function cronToHuman(cron) {
+        if (!cron) return '—';
+        const parts = cron.split(' ');
+        if (parts.length !== 5) return cron;
+        const [min, hr, dom, mon, dow] = parts;
+        const timeStr = `${hr.padStart(2, '0')}:${min.padStart(2, '0')}`;
+        if (dom === '*' && dow === '*') return `Every day at ${timeStr}`;
+        if (dom === '*' && dow !== '*') return `Every ${DAYS_OF_WEEK[parseInt(dow)] || dow} at ${timeStr}`;
+        if (dom !== '*') return `${dom}${ordSuffix(parseInt(dom))} of every month at ${timeStr}`;
+        return `Cron: ${cron}`;
+    }
+
+    function updateCronPreview() {
+        const cron = buildCronExpression();
+        document.getElementById('cron-preview').textContent = cron;
+        document.getElementById('cron-human').textContent = cronToHuman(cron);
+    }
+
+    document.getElementById('sched-freq').addEventListener('change', updateCronPreview);
+    document.getElementById('sched-day').addEventListener('change', updateCronPreview);
+    document.getElementById('sched-time').addEventListener('change', updateCronPreview);
+    document.getElementById('sched-time').addEventListener('input', updateCronPreview);
+
+
+    // ---- AI Parse Description ----
+    async function parseDescription() {
+        const desc = document.getElementById('sched-desc').value.trim();
+        if (!desc) { showToast('Enter a description first', 'warning'); return; }
+        const btn = document.getElementById('parse-btn');
+        btn.textContent = '⏳ Parsing...'; btn.disabled = true;
+        try {
+            const result = await API.post('/api/schedules/parse', { description: desc });
+            const p = result.parsed || {};
+            if (p.query_text) document.getElementById('sched-query').value = p.query_text;
+            if (p.sql_query) document.getElementById('sched-sql').value = p.sql_query;
+            if (p.recipient_email) document.getElementById('sched-email').value = p.recipient_email;
+            if (p.report_title) document.getElementById('sched-title').value = p.report_title;
+            if (p.name && !document.getElementById('sched-name').value) document.getElementById('sched-name').value = p.name;
+            if (p.cron_expression) setCronToUI(p.cron_expression);
+            showToast('Fields populated from description!', 'success');
+        } catch (e) {
+            showToast(`Parse failed: ${e.message}`, 'error');
+        } finally {
+            btn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 00-2.455 2.456z"/></svg> Parse'; btn.disabled = false;
+        }
+    }
+
+    function setCronToUI(cron) {
+        const parts = cron.split(' ');
+        if (parts.length !== 5) return;
+        const [min, hr, dom, mon, dow] = parts;
+        document.getElementById('sched-time').value = `${hr.padStart(2, '0')}:${min.padStart(2, '0')}`;
+        if (dom !== '*' && dom !== '?') {
+            document.getElementById('sched-freq').value = 'monthly'; updateDayOptions();
+            document.getElementById('sched-day').value = dom;
+        } else if (dow !== '*' && dow !== '?') {
+            document.getElementById('sched-freq').value = 'weekly'; updateDayOptions();
+            if (DAYS_OF_WEEK[parseInt(dow)]) document.getElementById('sched-day').value = DAYS_OF_WEEK[parseInt(dow)];
+        } else {
+            document.getElementById('sched-freq').value = 'daily'; updateDayOptions();
+        }
+        updateCronPreview();
+    }
+
+
+    // ---- Create Schedule ----
+    async function createSchedule() {
+        const name = document.getElementById('sched-name').value.trim();
+        const email = document.getElementById('sched-email').value.trim();
+        const queryText = document.getElementById('sched-query').value.trim();
+        const sql = document.getElementById('sched-sql').value.trim();
+        if (!name || !email) { showToast('Name and email are required', 'warning'); return; }
+        if (!queryText && !sql) { showToast('Enter a data question or SQL query', 'warning'); return; }
+
+        try {
+            await API.post('/api/schedules', {
+                name,
+                query_text: queryText || null,
+                sql_query: sql || null,
+                cron_expression: buildCronExpression(),
+                recipient_email: email,
+                report_title: document.getElementById('sched-title').value.trim() || 'Scheduled Report',
+            });
+            showToast('Schedule created!', 'success');
+            hideCreateForm();
+            ['sched-name', 'sched-desc', 'sched-query', 'sched-sql', 'sched-email', 'sched-title'].forEach(id => document.getElementById(id).value = '');
+            loadSchedules();
+        } catch (e) {
+            showToast(`Failed: ${e.message}`, 'error');
+        }
+    }
+
+
+    // ---- Load & Display Schedules ----
+    async function loadSchedules() {
+        try {
+            const result = await API.get('/api/schedules');
+            const schedules = result.schedules || [];
+            const list = document.getElementById('schedules-list');
+
+            if (schedules.length === 0) {
+                list.innerHTML = '<div class="text-center py-16"><p class="text-slate-500 text-sm">No scheduled reports yet.</p><p class="text-slate-400 text-xs mt-1">Create one to automate recurring reports.</p></div>';
+                return;
+            }
+
+            list.innerHTML = schedules.map(s => {
+                const nextRunStr = s.next_run_at ? formatDate(s.next_run_at) : 'Not scheduled';
+
+                return `
+                <div class="card rounded-2xl p-5 group animate-fade-in">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl ${s.is_active ? 'bg-emerald-50 text-emerald-500' : 'bg-slate-100 text-slate-400'} flex items-center justify-center">
+                                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            </div>
+                            <div>
+                                <div class="text-sm font-semibold text-navy-900">${escapeHtml(s.name)}</div>
+                                <div class="text-[10px] text-slate-400 flex gap-3 mt-0.5">
+                                    <span class="flex items-center gap-1"><svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/></svg> ${escapeHtml(s.recipient_email)}</span>
+                                    <span class="flex items-center gap-1"><svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg> ${cronToHuman(s.cron_expression)}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button onclick="toggleSchedule('${s.id}')" class="px-3 py-1.5 rounded-lg text-xs font-medium ${s.is_active ? 'bg-emerald-50 text-emerald-600 border border-emerald-200 hover:bg-emerald-100' : 'bg-slate-100 text-slate-400 border border-slate-200 hover:bg-slate-200'} transition-all">
+                                ${s.is_active ? '● Active' : '○ Paused'}
+                            </button>
+                            <button onclick="deleteSchedule('${s.id}')" class="opacity-0 group-hover:opacity-100 p-2 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 transition-all">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Next run badge -->
+                    <div class="flex items-center gap-4 mb-2">
+                        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg ${s.is_active ? 'bg-blue-50 text-accent border border-blue-200' : 'bg-slate-100 text-slate-400 border border-slate-200'} text-xs">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/></svg>
+                            Next run: <strong>${nextRunStr}</strong>
+                        </div>
+                        ${s.last_run_at ? `<span class="text-[10px] text-slate-400">Last run: ${formatDate(s.last_run_at)}</span>` : '<span class="text-[10px] text-slate-400">Never run</span>'}
+                    </div>
+
+                    <!-- Query info -->
+                    <div class="text-xs text-slate-500 mt-1">
+                        ${s.query_text ? `<div class="mb-1 flex items-start gap-1.5"><svg class="w-3.5 h-3.5 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg> <em>${escapeHtml(s.query_text)}</em></div>` : ''}
+                        ${s.sql_query ? `
+                        <details class="cursor-pointer">
+                            <summary class="hover:text-slate-700 transition-colors">View SQL query</summary>
+                            <pre class="mt-2 bg-slate-50 border border-slate-200 rounded-lg p-3 text-[11px] font-mono text-slate-600 overflow-x-auto">${escapeHtml(s.sql_query)}</pre>
+                        </details>` : ''}
+                    </div>
+                    <div class="text-xs text-slate-400 mt-2">
+                        <span>Report: ${escapeHtml(s.report_title)}</span>
+                    </div>
+                </div>`;
+            }).join('');
+        } catch (e) {
+            console.error('Failed to load schedules', e);
+        }
+    }
+
+    async function toggleSchedule(id) {
+        try { await API.post(`/api/schedules/${id}/toggle`); loadSchedules(); }
+        catch (e) { showToast('Toggle failed', 'error'); }
+    }
+
+    async function deleteSchedule(id) {
+        if (!confirm('Delete this scheduled report?')) return;
+        try { await API.delete(`/api/schedules/${id}`); showToast('Schedule deleted', 'info'); loadSchedules(); }
+        catch (e) { showToast('Delete failed', 'error'); }
+    }
+</script>
+{% endblock %}

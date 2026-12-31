@@ -1,0 +1,461 @@
+{% extends "base.html" %}
+
+{% block title %}Training — OmniAI{% endblock %}
+
+{% block extra_styles %}
+.train-card { transition: all 0.2s ease; }
+.train-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+.tab-btn { transition: all 0.15s ease; }
+.tab-btn.active { background: #3b82f6; color: #fff; }
+.tab-btn:not(.active):hover { background: #f1f5f9; }
+.code-area {
+    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+    font-size: 13px;
+    tab-size: 4;
+    line-height: 1.5;
+}
+.training-row { transition: background 0.15s ease; }
+.training-row:hover { background: #f8fafc; }
+.status-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+.status-success { background: #dcfce7; color: #166534; }
+.status-error { background: #fee2e2; color: #991b1b; }
+.status-partial { background: #fef3c7; color: #92400e; }
+{% endblock %}
+
+{% block content %}
+<div class="flex flex-col h-full">
+    <!-- Header -->
+    <div class="px-6 py-4 border-b border-slate-200 bg-white flex items-center justify-between">
+        <div>
+            <h1 class="text-xl font-bold text-slate-800">Model Training</h1>
+            <p class="text-sm text-slate-500 mt-0.5">Train the SQL agent with question-SQL pairs, documentation, and DDL</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <button onclick="refreshTrainingData()" class="px-3 py-2 rounded-lg text-sm font-medium border border-slate-200 hover:bg-slate-50 text-slate-600 flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                Refresh
+            </button>
+        </div>
+    </div>
+
+    <!-- Content -->
+    <div class="flex-1 overflow-y-auto p-6">
+        <div class="max-w-5xl mx-auto space-y-6">
+
+            <!-- Training Tabs -->
+            <div class="card rounded-xl overflow-hidden">
+                <div class="flex border-b border-slate-200 bg-slate-50 px-2 pt-2">
+                    <button onclick="switchTab('single')"   id="tab-single"   class="tab-btn px-4 py-2.5 rounded-t-lg text-sm font-medium active">Single Pair</button>
+                    <button onclick="switchTab('bulk')"     id="tab-bulk"     class="tab-btn px-4 py-2.5 rounded-t-lg text-sm font-medium">Bulk Import</button>
+                    <button onclick="switchTab('docs')"     id="tab-docs"     class="tab-btn px-4 py-2.5 rounded-t-lg text-sm font-medium">Documentation</button>
+                    <button onclick="switchTab('ddl')"      id="tab-ddl"      class="tab-btn px-4 py-2.5 rounded-t-lg text-sm font-medium">DDL</button>
+                </div>
+
+                <!-- Single Pair Tab -->
+                <div id="panel-single" class="p-6 space-y-4">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Natural Language Question</label>
+                        <input id="train-question" type="text" placeholder="e.g., What are the top 10 customers by revenue?"
+                            class="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">SQL Query</label>
+                        <textarea id="train-sql" rows="6" placeholder="SELECT c.Name, SUM(o.Amount) AS Revenue&#10;FROM Customers c JOIN Orders o ON c.Id = o.CustomerId&#10;GROUP BY c.Name&#10;ORDER BY Revenue DESC&#10;LIMIT 10"
+                            class="code-area w-full px-4 py-3 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"></textarea>
+                    </div>
+                    <div class="flex justify-end">
+                        <button onclick="trainSingle()" id="btn-train-single"
+                            class="btn-primary px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4.26 10.147a60.438 60.438 0 00-.491 6.347A48.62 48.62 0 0112 20.904a48.62 48.62 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.636 50.636 0 00-2.658-.813A59.906 59.906 0 0112 3.493a59.903 59.903 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0112 13.489a50.702 50.702 0 017.74-3.342" />
+                            </svg>
+                            Train
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bulk Import Tab -->
+                <div id="panel-bulk" class="p-6 space-y-4 hidden">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">JSON Array of Question-SQL Pairs</label>
+                        <p class="text-xs text-slate-500 mb-2">Paste a JSON array. Each item must have <code class="bg-slate-100 px-1 rounded">question</code> and <code class="bg-slate-100 px-1 rounded">sql</code> keys.</p>
+                        <textarea id="train-bulk-json" rows="12" placeholder='[
+  {
+    "question": "What are the top 5 products by sales?",
+    "sql": "SELECT TOP 5 p.Name, SUM(s.Amount) AS Sales FROM Products p JOIN Sales s ON p.Id = s.ProductId GROUP BY p.Name ORDER BY Sales DESC"
+  },
+  {
+    "question": "Total revenue by month this year",
+    "sql": "SELECT MONTH(OrderDate) AS Month, SUM(TotalAmount) AS Revenue FROM Orders WHERE YEAR(OrderDate) = YEAR(GETDATE()) GROUP BY MONTH(OrderDate) ORDER BY Month"
+  }
+]'
+                            class="code-area w-full px-4 py-3 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"></textarea>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span id="bulk-preview-count" class="text-sm text-slate-500"></span>
+                        <button onclick="trainBulk()" id="btn-train-bulk"
+                            class="btn-primary px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                            </svg>
+                            Train All
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Documentation Tab -->
+                <div id="panel-docs" class="p-6 space-y-4 hidden">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Business Context / Documentation</label>
+                        <p class="text-xs text-slate-500 mb-2">Add business rules, terminology definitions, or data relationship context.</p>
+                        <textarea id="train-docs" rows="8" placeholder="Customer Segmentation Rules:&#10;- VIP: Orders > $10,000 in past year&#10;- Regular: Orders > $1,000 in past year&#10;- New: First order within 30 days&#10;&#10;Always use these definitions in customer analysis queries."
+                            class="w-full px-4 py-3 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"></textarea>
+                    </div>
+                    <div class="flex justify-end">
+                        <button onclick="trainDocs()" id="btn-train-docs"
+                            class="btn-primary px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
+                            </svg>
+                            Add Documentation
+                        </button>
+                    </div>
+                </div>
+
+                <!-- DDL Tab -->
+                <div id="panel-ddl" class="p-6 space-y-4 hidden">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">DDL Statement</label>
+                        <p class="text-xs text-slate-500 mb-2">Add CREATE TABLE or other DDL statements to teach schema structure.</p>
+                        <textarea id="train-ddl" rows="8" placeholder="CREATE TABLE Customers (&#10;    Id INT PRIMARY KEY,&#10;    Name NVARCHAR(200),&#10;    Email NVARCHAR(200),&#10;    Segment NVARCHAR(50),&#10;    CreatedAt DATETIME DEFAULT GETDATE()&#10;);"
+                            class="code-area w-full px-4 py-3 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"></textarea>
+                    </div>
+                    <div class="flex justify-end">
+                        <button onclick="trainDDL()" id="btn-train-ddl"
+                            class="btn-primary px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 0v3.75m-16.5-3.75v3.75m16.5 0v3.75C20.25 16.153 16.556 18 12 18s-8.25-1.847-8.25-4.125v-3.75m16.5 0c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125" />
+                            </svg>
+                            Add DDL
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stored Training Data -->
+            <div class="card rounded-xl overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 class="font-semibold text-slate-800">Stored Training Data</h2>
+                    <span id="training-data-count" class="text-sm text-slate-500">Loading...</span>
+                </div>
+                <div id="training-data-container" class="divide-y divide-slate-100 max-h-[500px] overflow-y-auto">
+                    <div class="p-8 text-center text-slate-400 text-sm">Loading training data...</div>
+                </div>
+            </div>
+
+            <!-- Session Training Log -->
+            <div class="card rounded-xl overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 class="font-semibold text-slate-800">Session Training Log</h2>
+                    <span id="training-log-count" class="text-sm text-slate-500"></span>
+                </div>
+                <div id="training-log-container" class="divide-y divide-slate-100 max-h-[400px] overflow-y-auto">
+                    <div class="p-8 text-center text-slate-400 text-sm">No training activity this session.</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // --- Tab Switching ---
+    const tabs = ['single', 'bulk', 'docs', 'ddl'];
+
+    function switchTab(tab) {
+        tabs.forEach(t => {
+            document.getElementById(`tab-${t}`).classList.toggle('active', t === tab);
+            document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== tab);
+        });
+    }
+
+    // --- Single Pair Training ---
+    async function trainSingle() {
+        const question = document.getElementById('train-question').value.trim();
+        const sql = document.getElementById('train-sql').value.trim();
+
+        if (!question || !sql) {
+            showToast('Please fill in both question and SQL.', 'warning');
+            return;
+        }
+
+        const btn = document.getElementById('btn-train-single');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="animate-spin">⟳</span> Training...';
+
+        try {
+            const result = await API.post('/api/training/question-sql', { question, sql });
+            if (result.status === 'success') {
+                showToast('Training pair added successfully!', 'success');
+                document.getElementById('train-question').value = '';
+                document.getElementById('train-sql').value = '';
+                refreshTrainingData();
+                refreshTrainingLog();
+            } else {
+                showToast(result.message || 'Training failed.', 'error');
+            }
+        } catch (err) {
+            showToast(`Training error: ${err.message}`, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.26 10.147a60.438 60.438 0 00-.491 6.347A48.62 48.62 0 0112 20.904a48.62 48.62 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.636 50.636 0 00-2.658-.813A59.906 59.906 0 0112 3.493a59.903 59.903 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0112 13.489a50.702 50.702 0 017.74-3.342" /></svg> Train`;
+        }
+    }
+
+    // --- Bulk Training ---
+    async function trainBulk() {
+        const jsonText = document.getElementById('train-bulk-json').value.trim();
+
+        if (!jsonText) {
+            showToast('Please paste JSON training data.', 'warning');
+            return;
+        }
+
+        let pairs;
+        try {
+            pairs = JSON.parse(jsonText);
+            if (!Array.isArray(pairs)) throw new Error('Must be a JSON array.');
+        } catch (e) {
+            showToast(`Invalid JSON: ${e.message}`, 'error');
+            return;
+        }
+
+        const btn = document.getElementById('btn-train-bulk');
+        btn.disabled = true;
+        btn.innerHTML = `<span class="animate-spin">⟳</span> Training ${pairs.length} pairs...`;
+
+        try {
+            const result = await API.post('/api/training/bulk', { pairs });
+            if (result.status === 'success') {
+                showToast(`All ${result.successes} pairs trained successfully!`, 'success');
+            } else if (result.status === 'partial') {
+                showToast(`${result.successes} succeeded, ${result.failures} failed.`, 'warning');
+            } else {
+                showToast(result.message || 'Training failed.', 'error');
+            }
+            document.getElementById('train-bulk-json').value = '';
+            refreshTrainingData();
+            refreshTrainingLog();
+        } catch (err) {
+            showToast(`Bulk training error: ${err.message}`, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" /></svg> Train All`;
+        }
+    }
+
+    // --- Documentation Training ---
+    async function trainDocs() {
+        const docs = document.getElementById('train-docs').value.trim();
+        if (!docs) {
+            showToast('Please enter documentation text.', 'warning');
+            return;
+        }
+
+        const btn = document.getElementById('btn-train-docs');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="animate-spin">⟳</span> Adding...';
+
+        try {
+            const result = await API.post('/api/training/documentation', { documentation: docs });
+            if (result.status === 'success') {
+                showToast('Documentation added successfully!', 'success');
+                document.getElementById('train-docs').value = '';
+                refreshTrainingData();
+                refreshTrainingLog();
+            } else {
+                showToast(result.message || 'Failed to add documentation.', 'error');
+            }
+        } catch (err) {
+            showToast(`Error: ${err.message}`, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" /></svg> Add Documentation`;
+        }
+    }
+
+    // --- DDL Training ---
+    async function trainDDL() {
+        const ddl = document.getElementById('train-ddl').value.trim();
+        if (!ddl) {
+            showToast('Please enter a DDL statement.', 'warning');
+            return;
+        }
+
+        const btn = document.getElementById('btn-train-ddl');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="animate-spin">⟳</span> Adding...';
+
+        try {
+            const result = await API.post('/api/training/ddl', { ddl });
+            if (result.status === 'success') {
+                showToast('DDL added successfully!', 'success');
+                document.getElementById('train-ddl').value = '';
+                refreshTrainingData();
+                refreshTrainingLog();
+            } else {
+                showToast(result.message || 'Failed to add DDL.', 'error');
+            }
+        } catch (err) {
+            showToast(`Error: ${err.message}`, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 0v3.75m-16.5-3.75v3.75m16.5 0v3.75C20.25 16.153 16.556 18 12 18s-8.25-1.847-8.25-4.125v-3.75m16.5 0c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125" /></svg> Add DDL`;
+        }
+    }
+
+    // --- Refresh Training Data ---
+    async function refreshTrainingData() {
+        const container = document.getElementById('training-data-container');
+        const countEl = document.getElementById('training-data-count');
+
+        try {
+            const result = await API.get('/api/training/data');
+            const data = result.data || [];
+            countEl.textContent = `${data.length} entries`;
+
+            if (data.length === 0) {
+                container.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">No training data found. Start training above!</div>';
+                return;
+            }
+
+            container.innerHTML = data.map((entry, i) => {
+                const type = entry.training_data_type || entry.type || 'unknown';
+                const typeBadge = type === 'sql' ? 'bg-blue-100 text-blue-700' :
+                                  type === 'documentation' ? 'bg-purple-100 text-purple-700' :
+                                  type === 'ddl' ? 'bg-amber-100 text-amber-700' :
+                                  'bg-slate-100 text-slate-600';
+                const typeLabel = type === 'sql' ? 'Q → SQL' : type.charAt(0).toUpperCase() + type.slice(1);
+
+                let content = '';
+                if (entry.question) content += `<div class="text-sm text-slate-700"><span class="font-medium text-slate-500">Q:</span> ${escapeHtml(entry.question)}</div>`;
+                if (entry.content) content += `<div class="text-xs text-slate-500 mt-1 font-mono truncate max-w-[600px]">${escapeHtml(entry.content.substring(0, 200))}</div>`;
+
+                const id = entry.id || '';
+
+                return `
+                    <div class="training-row px-6 py-3 flex items-start gap-4">
+                        <span class="status-badge ${typeBadge} mt-0.5 shrink-0">${typeLabel}</span>
+                        <div class="flex-1 min-w-0">${content || '<span class="text-slate-400 text-sm">—</span>'}</div>
+                        ${id ? `<button onclick="removeTraining('${id}')" class="shrink-0 p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors" title="Remove">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+                            </svg>
+                        </button>` : ''}
+                    </div>
+                `;
+            }).join('');
+        } catch (err) {
+            container.innerHTML = `<div class="p-8 text-center text-red-400 text-sm">Failed to load training data: ${err.message}</div>`;
+            countEl.textContent = 'Error';
+        }
+    }
+
+    // --- Remove Training Entry ---
+    async function removeTraining(id) {
+        if (!confirm('Remove this training entry? This cannot be undone.')) return;
+
+        try {
+            await API.delete('/api/training/remove', { training_id: id });
+            showToast('Training entry removed.', 'success');
+            refreshTrainingData();
+        } catch (err) {
+            // DELETE with body needs special handling
+            try {
+                const res = await fetch('/api/training/remove', {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ training_id: id }),
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    showToast('Training entry removed.', 'success');
+                    refreshTrainingData();
+                } else {
+                    showToast(data.detail || 'Failed to remove.', 'error');
+                }
+            } catch (e) {
+                showToast(`Error: ${e.message}`, 'error');
+            }
+        }
+    }
+
+    // --- Refresh Session Log ---
+    async function refreshTrainingLog() {
+        const container = document.getElementById('training-log-container');
+        const countEl = document.getElementById('training-log-count');
+
+        try {
+            const result = await API.get('/api/training/log');
+            const log = result.log || [];
+            countEl.textContent = log.length > 0 ? `${log.length} entries` : '';
+
+            if (log.length === 0) {
+                container.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">No training activity this session.</div>';
+                return;
+            }
+
+            container.innerHTML = log.map(entry => {
+                const statusClass = entry.status === 'success' ? 'status-success' : 'status-error';
+                const time = entry.trained_at ? new Date(entry.trained_at).toLocaleTimeString() : '';
+
+                let desc = '';
+                if (entry.type === 'question_sql') desc = `Q: ${entry.question || '—'}`;
+                else if (entry.type === 'documentation') desc = `Docs: ${(entry.documentation || '').substring(0, 80)}...`;
+                else if (entry.type === 'ddl') desc = `DDL: ${(entry.ddl || '').substring(0, 80)}...`;
+
+                return `
+                    <div class="training-row px-6 py-3 flex items-center gap-3">
+                        <span class="status-badge ${statusClass}">${entry.status}</span>
+                        <span class="text-sm text-slate-600 flex-1 truncate">${escapeHtml(desc)}</span>
+                        <span class="text-xs text-slate-400 shrink-0">${time}</span>
+                    </div>
+                `;
+            }).join('');
+        } catch (err) {
+            // Silently fail for log
+        }
+    }
+
+    // --- Validate Bulk JSON preview ---
+    document.addEventListener('DOMContentLoaded', () => {
+        const bulkArea = document.getElementById('train-bulk-json');
+        if (bulkArea) {
+            bulkArea.addEventListener('input', () => {
+                const preview = document.getElementById('bulk-preview-count');
+                try {
+                    const parsed = JSON.parse(bulkArea.value);
+                    if (Array.isArray(parsed)) {
+                        preview.textContent = `${parsed.length} pair(s) detected`;
+                        preview.className = 'text-sm text-emerald-600';
+                    } else {
+                        preview.textContent = 'Must be a JSON array';
+                        preview.className = 'text-sm text-red-500';
+                    }
+                } catch {
+                    preview.textContent = bulkArea.value.trim() ? 'Invalid JSON' : '';
+                    preview.className = 'text-sm text-red-500';
+                }
+            });
+        }
+
+        // Initial data load
+        refreshTrainingData();
+        refreshTrainingLog();
+    });
+</script>
+{% endblock %}

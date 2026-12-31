@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% set active_page = "documents" %}
+{% block title %}OmniAI — Documents{% endblock %}
+
+{% block content %}
+<div class="flex flex-col h-full">
+    <!-- Header -->
+    <div class="px-8 py-6 bg-white border-b border-slate-200">
+        <h1 class="text-xl font-bold text-navy-900">Documents</h1>
+        <p class="text-sm text-slate-400 mt-1">Upload documents and ask questions using AI-powered search</p>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-8 space-y-8">
+        <!-- Upload Area -->
+        <div id="drop-zone"
+            class="border-2 border-dashed border-slate-300 rounded-2xl p-10 text-center hover:border-accent hover:bg-blue-50/50 transition-all cursor-pointer"
+            onclick="document.getElementById('doc-upload').click()"
+            ondragover="event.preventDefault(); this.classList.add('border-accent', 'bg-blue-50/50')"
+            ondragleave="this.classList.remove('border-accent', 'bg-blue-50/50')"
+            ondrop="event.preventDefault(); this.classList.remove('border-accent', 'bg-blue-50/50'); handleDrop(event)">
+            <div class="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center mx-auto mb-4">
+                <svg class="w-7 h-7 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                    stroke-width="1.5">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                        d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                </svg>
+            </div>
+            <h3 class="text-slate-600 font-medium mb-1">Drop files here or click to upload</h3>
+            <p class="text-xs text-slate-400">Supports PDF, DOCX, and TXT files</p>
+            <input type="file" id="doc-upload" class="hidden" accept=".pdf,.docx,.doc,.txt" onchange="uploadFile(this)"
+                multiple>
+        </div>
+
+        <!-- Search -->
+        <div class="card rounded-2xl p-6">
+            <h2 class="text-sm font-semibold text-navy-900 mb-3 flex items-center gap-2">
+                <svg class="w-4 h-4 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                        d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                </svg>
+                Search Documents
+            </h2>
+            <div class="flex gap-3">
+                <input type="text" id="doc-query" placeholder="Ask a question about your documents..."
+                    class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-700 focus:outline-none focus:border-accent focus:ring-2 focus:ring-blue-100 transition-all"
+                    onkeydown="if(event.key==='Enter')searchDocuments()">
+                <button onclick="searchDocuments()"
+                    class="px-5 py-3 rounded-xl btn-primary text-white text-sm font-medium">Search</button>
+            </div>
+            <div id="search-results" class="mt-4 space-y-3 hidden"></div>
+        </div>
+
+        <!-- Document List -->
+        <div>
+            <h2 class="text-sm font-semibold text-navy-900 mb-3">Uploaded Documents</h2>
+            <div id="doc-list" class="space-y-2">
+                <p class="text-xs text-slate-400 py-4">Loading documents...</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    loadDocuments();
+
+    async function loadDocuments() {
+        try {
+            const result = await API.get('/api/documents');
+            const docs = result.documents || [];
+            const list = document.getElementById('doc-list');
+
+            if (docs.length === 0) {
+                list.innerHTML = '<p class="text-xs text-slate-400 py-4">No documents uploaded yet.</p>';
+                return;
+            }
+
+            list.innerHTML = docs.map(d => `
+                <div class="card rounded-xl p-4 flex items-center justify-between group animate-fade-in">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-10 h-10 rounded-xl ${d.file_type === 'pdf' ? 'bg-red-50 text-red-500' : d.file_type === 'docx' ? 'bg-blue-50 text-blue-500' : 'bg-slate-100 text-slate-500'} flex items-center justify-center text-xs font-bold uppercase">${d.file_type}</div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-medium text-navy-900 truncate">${escapeHtml(d.filename)}</div>
+                            <div class="text-[10px] text-slate-400 flex gap-3 mt-0.5">
+                                <span>${(d.file_size / 1024).toFixed(1)} KB</span>
+                                <span>${d.chunk_count} chunks</span>
+                                <span class="${d.embedded ? 'text-emerald-500' : 'text-amber-500'}">${d.embedded ? '● Indexed' : '○ Pending'}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <button onclick="deleteDocument('${d.id}')" class="opacity-0 group-hover:opacity-100 p-2 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 transition-all" title="Delete">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
+                    </button>
+                </div>
+            `).join('');
+        } catch (e) {
+            console.error('Failed to load documents', e);
+        }
+    }
+
+    async function uploadFile(input) {
+        for (const file of input.files) {
+            const formData = new FormData();
+            formData.append('file', file);
+            try {
+                showToast(`Uploading ${file.name}...`, 'info');
+                await API.upload('/api/documents/upload', formData);
+                showToast(`${file.name} uploaded & indexed`, 'success');
+            } catch (e) {
+                showToast(`Upload failed: ${e.message}`, 'error');
+            }
+        }
+        input.value = '';
+        loadDocuments();
+    }
+
+    function handleDrop(event) {
+        const files = event.dataTransfer.files;
+        if (files.length > 0) {
+            const input = document.getElementById('doc-upload');
+            input.files = files;
+            uploadFile(input);
+        }
+    }
+
+    async function searchDocuments() {
+        const question = document.getElementById('doc-query').value.trim();
+        if (!question) return;
+
+        const resultsDiv = document.getElementById('search-results');
+        resultsDiv.classList.remove('hidden');
+        resultsDiv.innerHTML = '<div class="flex items-center gap-2 text-slate-400 text-sm"><div class="w-4 h-4 border-2 border-accent border-t-transparent rounded-full animate-spin"></div> Searching...</div>';
+
+        try {
+            const result = await API.post('/api/documents/query', { question });
+            if (result.status === 'success' && result.answer) {
+                resultsDiv.innerHTML = `
+                    <div class="card rounded-xl p-4 border-l-4 border-l-accent">
+                        <div class="text-sm text-slate-700 leading-relaxed">${result.answer.replace(/\n/g, '<br>')}</div>
+                        ${result.sources && result.sources.length > 0 ? `<div class="mt-3 text-[10px] text-slate-400">Sources: ${result.sources.length} chunks (relevance: ${result.sources.map(s => (s.relevance_score * 100).toFixed(0) + '%').join(', ')})</div>` : ''}
+                    </div>`;
+            } else {
+                resultsDiv.innerHTML = `<p class="text-sm text-slate-400">${result.answer || 'No results found.'}</p>`;
+            }
+        } catch (e) {
+            resultsDiv.innerHTML = `<p class="text-sm text-red-500">Search failed: ${e.message}</p>`;
+        }
+    }
+
+    async function deleteDocument(docId) {
+        if (!confirm('Delete this document? Its indexed data will also be removed.')) return;
+        try {
+            await API.delete(`/api/documents/${docId}`);
+            showToast('Document deleted', 'info');
+            loadDocuments();
+        } catch (e) {
+            showToast('Delete failed', 'error');
+        }
+    }
+</script>
+{% endblock %}
